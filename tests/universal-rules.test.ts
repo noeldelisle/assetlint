@@ -114,6 +114,26 @@ describe("AL004 normals and winding", () => {
     expect(of(await model(geometry), "AL004")[0]!.actual).toContain("2 NaN or zero-length normals");
   });
 
+  it("only notes zero-length normals that belong to zero-area faces", async () => {
+    // Two extra vertices that form a collapsed triangle with an existing corner, as decimation leaves behind.
+    const geometry = box();
+    const first = geometry.positions.length / 3;
+    geometry.positions.push(...geometry.positions.slice(0, 3), ...geometry.positions.slice(0, 3));
+    geometry.normals.push(0, 0, 0, 0, 0, 0);
+    geometry.uvs.push(0, 0, 0, 0);
+    geometry.indices.push(0, first, first + 1);
+    const report = await model(geometry);
+    expect(of(report, "AL004")).toMatchObject([{ severity: "info", actual: expect.stringContaining("2 zero-length normals") }]);
+    expect(report.status).toBe("pass");
+
+    // NaN is corrupt data even there, and the same zero normals on a visible face are still an error.
+    geometry.normals.splice(first * 3, 1, NaN);
+    expect(of(await model(geometry), "AL004").map((f) => f.severity)).toEqual(["error", "info"]);
+    geometry.positions.splice(first * 3, 6, 1, 0, 0, 0, 1, 0);
+    geometry.normals.splice(first * 3, 1, 0);
+    expect(of(await model(geometry), "AL004")[0]).toMatchObject({ severity: "error" });
+  });
+
   it("flags faces wound against their normals", async () => {
     expect(of(await model(flipWinding(box())), "AL004")[0]!.actual).toContain("inside-out");
   });
@@ -165,6 +185,18 @@ describe("AL006 textures", () => {
     expect(of(await lint("T_A_D.png", png(4096, 4096)), "AL006").map((f) => f.severity)).toEqual(["error"]);
     expect(of(await lint("T_A_D.png", png(300, 256)), "AL006").map((f) => f.severity)).toEqual(["warn"]);
     expect(of(await lint("T_A_D.png", png(2048, 1024)), "AL006")).toEqual([]);
+  });
+
+  it.each([
+    [3000, 2000, 2048],
+    [2100, 900, 2048],
+    [1500, 1500, 1500],
+    [1400, 700, 1500],
+  ])("gives one resize target that fixes everything: %i x %i, budget %i", async (width, height, maxTextureSize) => {
+    const options = { budgets: { maxTextureSize } };
+    const hints = of(await lint("T_A_D.png", png(width, height), options), "AL006").map((f) => /(\d+) x (\d+) px/.exec(f.fixHint)!);
+    expect(new Set(hints.map(([size]) => size)).size).toBe(1);
+    expect(of(await lint("T_A_D.png", png(Number(hints[0]![1]), Number(hints[0]![2])), options), "AL006")).toEqual([]);
   });
 
   it("warns about 4K textures on small props only", async () => {

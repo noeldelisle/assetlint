@@ -93,6 +93,20 @@ export function meshBounds(primitives: PrimitiveInfo[]): Bounds | undefined {
   return primitives.reduce<Bounds | undefined>((acc, prim) => unionBounds(acc, prim.bounds), undefined);
 }
 
+/** Marks each vertex that belongs to a triangle with area, i.e. one that can appear on screen. */
+export function visibleVertices(prim: PrimitiveInfo): Uint8Array {
+  const p = prim.positions!;
+  const visible = new Uint8Array(p.length / 3);
+  for (let t = 0; t < prim.triangles; t++) {
+    const [a, b, c] = [0, 1, 2].map((k) => (prim.indices ? prim.indices[t * 3 + k]! : t * 3 + k)) as Vec3;
+    const [ux, uy, uz] = [0, 1, 2].map((axis) => p[b * 3 + axis]! - p[a * 3 + axis]!) as Vec3;
+    const [vx, vy, vz] = [0, 1, 2].map((axis) => p[c * 3 + axis]! - p[a * 3 + axis]!) as Vec3;
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) === 0) continue;
+    visible[a] = visible[b] = visible[c] = 1;
+  }
+  return visible;
+}
+
 /** Derives bounds and budget numbers. Loaders call this once after filling in the scene graph. */
 export function summarizeScene(scene: Omit<SceneInfo, "bounds" | "stats">): SceneInfo {
   const full: SceneInfo = { ...scene, stats: {} };
