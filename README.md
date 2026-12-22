@@ -3,20 +3,115 @@
 An offline QA gate for game assets. It catches broken AI-generated and hand-made models and textures before Unity, Unreal Engine, Blender, a WebGL build or a coding agent uses them, and tells you how to fix each one.
 
 ```console
-$ npx assetlint examples/broken-assets/SM_GiantBarrel.glb
-SM_GiantBarrel.glb
+$ npx assetlint ./examples/broken-game
+characters/Goblin.glb
+  warn   AL010-rig-sanity
+         actual    24 vertices on "Goblin" with weights that do not sum to 1
+         expected  skin weights that sum to 1 on every vertex
+         fix       Normalize the weights (Blender: Weight Paint > Weights > Normalize All, then Limit Total to 4) and re-export.
+
+props/Barrel.glb
   error  AL002-scale-bounds
          actual    60 x 90 x 60 m (longest side 90 m)
          expected  longest side between 0.02 m and 50 m
          fix       The node scale causes this: reset it to 1, 1, 1 instead of applying it, which brings the longest side to about 0.9 m, then re-export.
-  ...
+  error  AL002-scale-bounds
+         actual    unapplied scale 100, 100, 100 on "Barrel"
+         expected  node scale 1, 1, 1
+         fix       Reset the scale to 1, 1, 1 (Blender: Alt+S). Do not apply it: the unscaled mesh already has a plausible size.
 
-FAIL  2 errors, 0 warnings in 1 file (preset webgl)
+props/Bucket.glb
+  error  AL004-normals-winding
+         actual    100% of faces wound inside-out on "Bucket"
+         expected  counter-clockwise faces pointing outward
+         fix       Flip the affected faces outward (Blender: Edit Mode, select all, Shift+N for Recalculate Outside), check with the Face Orientation overlay, and re-export.
+
+props/Mailbox.gltf
+  error  AL006-texture-budget
+         actual    texture "Mailbox.png" references "../textures/Mailbox.png": file not found
+         expected  every image URI resolves to a local file
+         fix       Restore the image at "../textures/Mailbox.png" relative to the glTF, or re-export as .glb with textures embedded.
+
+props/Signpost.glb
+  error  AL005-missing-uvs
+         actual    "Signpost" has no TEXCOORD_0 but uses textured material "SignPaint"
+         expected  TEXCOORD_0 on every mesh with a textured material
+         fix       Unwrap the mesh (Blender: Edit Mode, U > Smart UV Project), enable UVs in the export options, and re-bake textures if the layout changed.
+
+props/tripo_output (1).glb
+  warn   AL008-naming-hygiene
+         actual    default export name "tripo_output (1).glb"
+         expected  a name that describes the asset, using only letters, digits, _ and -
+         fix       Rename the file after what it depicts, e.g. "WoodenCrate.glb", and update references to it.
+  warn   AL008-naming-hygiene
+         actual    default object names "mesh_0"
+         expected  nodes and meshes named after what they are
+         fix       Rename the objects and their mesh data before exporting; engines use these names for the imported assets.
+
+textures/Grass.png
+  error  AL006-texture-budget
+         actual    4096 x 4096 px
+         expected  <= 2048 px on the longest edge
+         fix       Resize to 2048 x 2048 px or smaller.
+
+textures/rock wall.png
+  warn   AL006-texture-budget
+         actual    300 x 201 px is not a power of two
+         expected  power-of-two width and height
+         fix       Resize to 256 x 256 px so mipmaps and GPU compression work.
+  warn   AL008-naming-hygiene
+         actual    file name "rock wall.png"
+         expected  only letters, digits, _ and -
+         fix       Rename the file to "rock_wall.png" and update references to it.
+
+FAIL  6 errors, 5 warnings in 9 files (preset webgl)
 ```
 
-No account, no network access, no engine install. Node 20 or later.
+[`examples/broken-game`](examples/broken-game) is a tiny CC0 game folder with nine assets, eight of them broken. It is in the repository, not in the npm package, so clone the repository to try it:
 
-> v0.1 is not on npm yet. From a clone, run `npm install && npm run build`, then use `node dist/cli.js` wherever this page says `npx assetlint`.
+```sh
+git clone https://github.com/noeldelisle/assetlint.git && cd assetlint
+npm ci && npm run build
+npx assetlint ./examples/broken-game
+```
+
+To lint your own assets, run `npx assetlint ./assets` in your project. No account, no engine install, and linting never uses the network. Node 20 or later.
+
+## GitHub Action
+
+```yaml
+name: Assets
+on: [push, pull_request]
+
+permissions:
+  contents: read
+  security-events: write # only for upload-sarif
+
+jobs:
+  assetlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: noeldelisle/assetlint@v0
+        with:
+          path: assets
+          preset: webgl
+          upload-sarif: true
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `path` | `.` | File or folder to lint. Put several on separate lines. |
+| `preset` | `webgl` | Same as `--preset` |
+| `pack` | none | `unity`, `unreal`, or both separated by a comma |
+| `strict` | `false` | Fail on warnings too |
+| `format` | `terminal` | Format of the report in the job log |
+| `sarif-file` | none | Also write a SARIF report to this path |
+| `upload-sarif` | `false` | Upload the SARIF report to GitHub code scanning |
+
+Outputs: `exit-code`, `files`, `errors`, `warnings` and `sarif-file`. The step fails when the exit code is not 0; add `continue-on-error: true` to only report. Code scanning is free on public repositories and needs GitHub Code Security on private ones.
+
+The action builds assetlint from the ref you pin instead of downloading it from npm, so the code that runs is exactly that ref. This adds an `npm ci` and a build to the job.
 
 ## Command line
 
@@ -30,7 +125,7 @@ npx assetlint ./Assets --preset unity-mobile --pack unity --strict --format md
 | --- | --- |
 | `--preset <name>` | `webgl` (default), `unity-mobile`, `unity-pc`, `unreal-nanite`, `unreal-mobile` |
 | `--pack <name>` | Add the `unity` or `unreal` rules. Repeatable. Packs are never enabled by a preset alone. |
-| `--format <name>` | `terminal` (default), `json`, `md` |
+| `--format <name>` | `terminal` (default), `json`, `md`, `sarif` |
 | `--strict` | Exit 2 when there are warnings |
 | `--config <path>` | JSON config, see below |
 | `--event-log <path>` | Append metadata-only NDJSON events |
@@ -43,6 +138,12 @@ npx assetlint ./Assets --preset unity-mobile --pack unity --strict --format md
 | 3 | Bad arguments, config or path |
 
 Every finding has the same shape in JSON: `{ file, ruleId, severity, actual, expected, fixHint }`. Severity is `error`, `warn` or `info`; `info` never affects the result.
+
+`--format sarif` prints SARIF 2.1.0 for GitHub code scanning and other viewers. Its paths are relative to the working directory, so run it from the repository root:
+
+```sh
+npx assetlint ./assets --format sarif > assetlint.sarif
+```
 
 ### Config
 
@@ -66,7 +167,7 @@ Every finding has the same shape in JSON: `{ file, ruleId, severity, actual, exp
 | `.glb`, `.gltf` | Draco and meshopt geometry is not decompressed: budgets, size, UVs and materials are still checked, and a note says which checks were partial. |
 | `.png`, `.jpg`, `.webp`, `.ktx2` | Dimensions and file size, standalone or embedded. |
 
-Other asset formats in a folder (`.fbx`, `.obj`, `.blend`, `.usd`, ...) are listed as **not checked**. Export them as `.glb` to lint them.
+Other asset formats in a folder (`.fbx`, `.obj`, `.blend`, `.usd`, ...) are listed as **not checked**. Export them as `.glb` to lint them. Audio (`.wav`, `.ogg`, `.mp3`) is not checked yet either.
 
 ## Rules
 
@@ -77,7 +178,7 @@ Other asset formats in a folder (`.fbx`, `.obj`, `.blend`, `.usd`, ...) are list
 | `AL001-triangle-budget` | error | More triangles drawn than the preset allows, instances included |
 | `AL002-scale-bounds` | error | 100x unit mismatches, unapplied node scale, NaN positions |
 | `AL003-pivot-origin` | warn | Pivot far from both base and center |
-| `AL004-normals-winding` | error | Missing, NaN or zero normals; inside-out faces |
+| `AL004-normals-winding` | error / info | Missing, NaN or zero normals; inside-out faces. Zero normals on faces with no area are only noted. |
 | `AL005-missing-uvs` | error | Textured material without the UV set it samples |
 | `AL006-texture-budget` | error / warn | Missing, unreadable or oversized textures, VRAM; non-power-of-two and 4K on small props are warnings |
 | `AL007-file-size-budget` | error | One asset, or the whole folder, over the size cap |

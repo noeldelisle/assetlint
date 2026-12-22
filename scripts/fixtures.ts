@@ -1,6 +1,6 @@
 /**
  * Synthetic broken assets. Everything is generated from code so that the repo never contains
- * third-party art; `npm run fixtures` writes the set to examples/broken-assets.
+ * third-party art; `npm run fixtures` writes the sets to examples/.
  */
 import { deflateSync } from "node:zlib";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -285,6 +285,60 @@ export const brokenAssets: Record<string, Fixture> = {
     b.node("ubx-SM_BadCollision", b.mesh("Hull", b.primitive(box(), material)));
     return b.glb();
   },
+};
+
+/**
+ * A small game folder as an artist or AI tool might hand it over, for examples/broken-game.
+ * Tuned for the default preset without packs; examples/broken-game/README.md lists the findings.
+ */
+export const brokenGame: Record<string, Fixture> = {
+  // Clean: shows that a good asset stays quiet.
+  "props/Crate.glb": cleanCrate,
+  // AL002 twice: 90 m tall through a node scale of 100.
+  "props/Barrel.glb": () => {
+    const b = new ModelBuilder();
+    b.node("Barrel", b.mesh("Barrel", b.primitive(box([0.6, 0.9, 0.6]), b.material("BarrelWood"))), { s: [100, 100, 100] });
+    return b.glb();
+  },
+  // AL004: every face wound inside-out.
+  "props/Bucket.glb": () => {
+    const b = new ModelBuilder();
+    b.node("Bucket", b.mesh("Bucket", b.primitive(flipWinding(box([0.4, 0.4, 0.4])), b.material("BucketTin"))));
+    return b.glb();
+  },
+  // AL005: textured but never unwrapped.
+  "props/Signpost.glb": () => {
+    const b = new ModelBuilder();
+    const material = b.material("SignPaint", (m) => m.setBaseColorTexture(b.texture("SignPaint", png(64, 64))));
+    b.node("Signpost", b.mesh("Signpost", b.primitive(box([0.8, 1.6, 0.1]), material, { uvs: 0 })));
+    return b.glb();
+  },
+  // AL006: points at an image that was never delivered.
+  "props/Mailbox.gltf": () => {
+    const b = new ModelBuilder();
+    b.node("Mailbox", b.mesh("Mailbox", b.primitive(box([0.3, 0.5, 0.3]), b.material("MailboxTin"))));
+    return b.gltf((json) => {
+      json.images = [{ uri: "../textures/Mailbox.png" }];
+      json.textures = [{ source: 0 }];
+      json.materials[0].pbrMetallicRoughness = { baseColorTexture: { index: 0 } };
+    });
+  },
+  // AL008 twice: default file name and default object name.
+  "props/tripo_output (1).glb": () => {
+    const b = new ModelBuilder();
+    b.node("mesh_0", b.mesh("mesh_0", b.primitive(box([0.4, 0.4, 0.4]), b.material("Clay"))));
+    return b.glb();
+  },
+  // AL010: skin weights sum to 0.6.
+  "characters/Goblin.glb": () => {
+    const b = new ModelBuilder();
+    b.skinnedBox("Goblin", b.material("GoblinSkin"), 0.6);
+    return b.glb();
+  },
+  // AL006: 4K against a 2K budget.
+  "textures/Grass.png": () => png(4096, 4096),
+  // AL006 non-power-of-two, AL008 space in the name.
+  "textures/rock wall.png": () => png(300, 201),
 };
 
 export async function writeAssets(directory: string, assets: Record<string, Fixture>): Promise<void> {
