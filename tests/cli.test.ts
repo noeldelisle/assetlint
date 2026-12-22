@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { readdir, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { lintPath } from "../src/core/engine.js";
-import { brokenAssets, cleanCrate, png, writeAssets } from "../scripts/fixtures.js";
+import { brokenAssets, brokenGame, cleanCrate, png, writeAssets } from "../scripts/fixtures.js";
 import { tempDir } from "./helpers.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -54,6 +54,45 @@ describe("examples/broken-assets", () => {
   });
 });
 
+describe("examples/broken-game", () => {
+  const game = fileURLToPath(new URL("../examples/broken-game", import.meta.url));
+
+  it("is self-contained, under 100 KB and matches the generator", async () => {
+    const entries = await readdir(game, { recursive: true, withFileTypes: true });
+    const files = entries.filter((entry) => entry.isFile()).map((entry) => relative(game, join(entry.parentPath, entry.name)).split(sep).join("/"));
+    expect(files.sort()).toEqual([...Object.keys(brokenGame), "LICENSE", "README.md"].sort());
+    const sizes = await Promise.all(files.map(async (file) => (await stat(join(game, file))).size));
+    expect(sizes.reduce((a, b) => a + b, 0)).toBeLessThan(100_000);
+
+    const fresh = await tempDir();
+    await writeAssets(fresh, brokenGame);
+    expect((await lintPath(game)).findings).toEqual((await lintPath(fresh)).findings);
+  });
+
+  it("reports exactly the documented findings", async () => {
+    const { findings } = await lintPath(game);
+    expect(findings.map((f) => `${f.file} ${f.ruleId.slice(0, 5)} ${f.severity}`)).toEqual([
+      "characters/Goblin.glb AL010 warn",
+      "props/Barrel.glb AL002 error",
+      "props/Barrel.glb AL002 error",
+      "props/Bucket.glb AL004 error",
+      "props/Mailbox.gltf AL006 error",
+      "props/Signpost.glb AL005 error",
+      "props/tripo_output (1).glb AL008 warn",
+      "props/tripo_output (1).glb AL008 warn",
+      "textures/Grass.png AL006 error",
+      "textures/rock wall.png AL006 warn",
+      "textures/rock wall.png AL008 warn",
+    ]);
+  });
+
+  it("matches the output shown in the README", async () => {
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+    const { stdout } = spawnSync(process.execPath, [cli, game], { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+    expect(readme).toContain(`$ npx assetlint ./examples/broken-game\n${stdout}\`\`\``);
+  });
+});
+
 describe("cli", () => {
   it.each([["--preset", "webgl"], ["--preset", "unreal-nanite", "--pack", "unreal"]])("reports the examples in every format: %s %s", (...flags) => {
     const terminal = run(examples, ...flags);
@@ -66,6 +105,18 @@ describe("cli", () => {
       expect(finding.fixHint).not.toBe("");
     }
     expect(run(examples, ...flags, "--format", "md").stdout).toContain("| Severity | Rule |");
+    const sarif = run(examples, ...flags, "--format", "sarif");
+    expect(sarif.status).toBe(1);
+    expect(JSON.parse(sarif.stdout).runs[0].results).toHaveLength(JSON.parse(json.stdout).findings.length);
+  });
+
+  it("writes SARIF paths relative to the working directory, for a folder or one file", () => {
+    const cwd = fileURLToPath(new URL("..", import.meta.url));
+    for (const target of ["examples/broken-assets", "./examples/broken-assets/SM_NoUVs.glb"]) {
+      const { stdout } = spawnSync(process.execPath, [cli, target, "--format", "sarif"], { cwd, encoding: "utf8" });
+      const uris = JSON.parse(stdout).runs[0].results.map((r: any) => r.locations[0].physicalLocation.artifactLocation.uri);
+      expect(uris).toContain("examples/broken-assets/SM_NoUVs.glb");
+    }
   });
 
   it("uses the documented exit codes", async () => {

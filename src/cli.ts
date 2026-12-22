@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { loadConfigFile } from "./core/config.js";
 import { exitCodeFor, lintPath, version } from "./core/engine.js";
@@ -55,7 +57,8 @@ const program = new Command()
       ...(flags.pack && { packs: flags.pack }),
       ...(flags.strict && { strict: true }),
     });
-    process.stdout.write(`${formatReport(report, flags.format)}\n`);
+    const root = (await stat(target)).isDirectory() ? target : dirname(target);
+    process.stdout.write(`${formatReport(report, flags.format, { root })}\n`);
     // Not process.exit(): that can truncate a large report on a pipe.
     process.exitCode = exitCodeFor(report);
     if (flags.eventLog) {

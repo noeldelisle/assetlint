@@ -3,7 +3,7 @@
 ```sh
 npm install
 npm test          # typecheck, build, then vitest
-npm run fixtures  # regenerate examples/broken-assets
+npm run fixtures  # regenerate examples/broken-assets and examples/broken-game
 ```
 
 Node 20 is the minimum. Check `engines` before adding or upgrading a dependency.
@@ -62,3 +62,12 @@ Never commit real, purchased or AI-generated art. Its license is unclear and it 
 - Build fixtures in code with `ModelBuilder`, `box`, `grid` and `png` from `scripts/fixtures.ts`.
 - Prefer building them inside the test. Add one to `brokenAssets` only if it is a useful demo, then run `npm run fixtures` and add it to `intent` in `tests/cli.test.ts`.
 - `examples/broken-assets` must stay **under 50 KB in total**. A test enforces this.
+- `examples/broken-game` is the CC0 demo folder in the README, capped at 100 KB. If a change alters its findings, update `brokenGame`, its README, the test in `tests/cli.test.ts` and the output in the main README.
+
+## Releasing
+
+1. Set the version in `package.json` and merge to `main`.
+2. Push a matching tag, e.g. `v0.1.0`. `.github/workflows/publish.yml` tests and publishes it to npm with provenance, which requires a public repository.
+3. Move the major tag that action users pin: `git tag -f v0 && git push -f origin v0`.
+
+The first release needs an `NPM_TOKEN` repository secret. After that, configure this repository as a trusted publisher on npmjs.com and delete the secret.

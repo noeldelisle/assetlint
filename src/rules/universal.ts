@@ -6,10 +6,11 @@ import {
   renderMeshes,
   renderNodes,
   sizeOf,
+  visibleVertices,
 } from "../core/geometry.js";
 import { isDefaultName, suggestName } from "../core/naming.js";
 import { fileStem, formatBytes, formatCount, listNames, plural, quoteName, round } from "../core/text.js";
-import type { Bounds, NodeInfo, SceneInfo, TextureInfo } from "../core/types.js";
+import type { Bounds, NodeInfo, PrimitiveInfo, SceneInfo, TextureInfo } from "../core/types.js";
 import { sceneCheck, type Rule, type RuleFinding } from "./types.js";
 
 /** Share of triangles allowed to disagree with their normals (thin, heavily smoothed edges). */
@@ -169,6 +170,8 @@ const normalsWinding: Rule = {
     const missing: string[] = [];
     const invalid: string[] = [];
     let invalidCount = 0;
+    const hidden: string[] = [];
+    let hiddenCount = 0;
     const flipped: string[] = [];
     let worst = 0;
     for (const mesh of renderMeshes(scene)) {
@@ -178,9 +181,11 @@ const normalsWinding: Rule = {
         if (!prim.attributes.includes("NORMAL")) {
           if (!unlit) missing.push(mesh.name);
         } else if (prim.normals) {
-          const bad = countInvalidNormals(prim.normals);
-          if (bad) invalid.push(mesh.name);
-          invalidCount += bad;
+          const bad = countInvalidNormals(prim, prim.normals);
+          if (bad.visible) invalid.push(mesh.name);
+          invalidCount += bad.visible;
+          if (bad.hidden) hidden.push(mesh.name);
+          hiddenCount += bad.hidden;
         }
       }
       const { compared, opposed, insideOut } = analyzeWinding(mesh.primitives);
@@ -205,6 +210,14 @@ const normalsWinding: Rule = {
         fixHint: "Remove degenerate faces (Blender: Mesh > Clean Up > Degenerate Dissolve), recalculate normals with Shift+N, and re-export.",
       });
     }
+    if (hidden.length) {
+      findings.push({
+        severity: "info",
+        actual: `${plural(hiddenCount, "zero-length normal")} on zero-area faces of ${listNames(hidden)}`,
+        expected: "no degenerate faces",
+        fixHint: "No change is required, because these faces never draw. To clean them up, use Blender: Mesh > Clean Up > Degenerate Dissolve.",
+      });
+    }
     if (flipped.length) {
       findings.push({
         actual: `${Math.round(worst * 100)}% of faces wound inside-out on ${listNames(flipped)}`,
@@ -216,13 +229,26 @@ const normalsWinding: Rule = {
   }),
 };
 
-function countInvalidNormals(normals: ArrayLike<number>): number {
-  let bad = 0;
+/**
+ * Exporters write a zero normal where a face has no area, because there is no direction to store.
+ * Those are `hidden`: nothing on screen uses them. NaN and infinity are corrupt data wherever they are.
+ */
+function countInvalidNormals(prim: PrimitiveInfo, normals: ArrayLike<number>): { visible: number; hidden: number } {
+  const count = { visible: 0, hidden: 0 };
+  let onScreen: Uint8Array | undefined;
   for (let i = 0; i + 2 < normals.length; i += 3) {
     const length = Math.hypot(normals[i]!, normals[i + 1]!, normals[i + 2]!);
-    if (!(length > 1e-6 && length < Infinity)) bad++;
+    if (length > 1e-6 && length < Infinity) continue;
+    if (Number.isFinite(length) && prim.isTriangles && prim.positions) {
+      onScreen ??= visibleVertices(prim);
+      if (!onScreen[i / 3]) {
+        count.hidden++;
+        continue;
+      }
+    }
+    count.visible++;
   }
-  return bad;
+  return count;
 }
 
 const missingUvs: Rule = {
@@ -264,7 +290,15 @@ export function vramBytes(texture: TextureInfo): number {
 }
 
 const isPowerOfTwo = (value: number) => (value & (value - 1)) === 0;
-const nearestPowerOfTwo = (value: number) => 2 ** Math.max(0, Math.round(Math.log2(value)));
+
+/** A size that satisfies both the edge budget and the power-of-two check, so one resize fixes both. */
+function resizeTarget(width: number, height: number, maxEdge: number): string {
+  const cap = 2 ** Math.floor(Math.log2(maxEdge));
+  const edge = Math.max(width, height);
+  const scale = edge > maxEdge ? cap / edge : 1;
+  const fit = (value: number) => Math.min(cap, 2 ** Math.max(0, Math.round(Math.log2(value * scale))));
+  return `${fit(width)} x ${fit(height)} px`;
+}
 
 const textureBudget: Rule = {
   id: "AL006-texture-budget",
@@ -298,11 +332,10 @@ const textureBudget: Rule = {
       const edge = Math.max(width, height);
       if (edge > budgets.maxTextureSize) {
         if (!reportedElsewhere) {
-          const scale = budgets.maxTextureSize / edge;
           findings.push({
             actual: `${label}${width} x ${height} px`,
             expected: `<= ${budgets.maxTextureSize} px on the longest edge`,
-            fixHint: `Resize to ${Math.max(1, Math.round(width * scale))} x ${Math.max(1, Math.round(height * scale))} px or smaller.`,
+            fixHint: `Resize to ${resizeTarget(width, height, budgets.maxTextureSize)} or smaller.`,
           });
         }
       } else if (edge >= 4096 && longest !== undefined && longest < SMALL_PROP_METERS) {
@@ -318,7 +351,7 @@ const textureBudget: Rule = {
           severity: "warn",
           actual: `${label}${width} x ${height} px is not a power of two`,
           expected: "power-of-two width and height",
-          fixHint: `Resize to ${nearestPowerOfTwo(width)} x ${nearestPowerOfTwo(height)} px so mipmaps and GPU compression work.`,
+          fixHint: `Resize to ${resizeTarget(width, height, budgets.maxTextureSize)} so mipmaps and GPU compression work.`,
         });
       }
     }

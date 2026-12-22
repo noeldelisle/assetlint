@@ -1,0 +1,94 @@
+name: assetlint
+description: Lint game assets (glTF, GLB, textures) for Unity, Unreal Engine, Blender and WebGL.
+author: Noel DeLisle
+branding:
+  icon: check-square
+  color: blue
+
+inputs:
+  path:
+    description: File or directory to lint, relative to the workspace. Put several on separate lines.
+    default: "."
+  preset:
+    description: webgl, unity-mobile, unity-pc, unreal-nanite or unreal-mobile.
+    default: webgl
+  pack:
+    description: Engine rule packs to add, separated by commas or spaces (unity, unreal).
+    default: ""
+  strict:
+    description: Fail on warnings too.
+    default: "false"
+  format:
+    description: Format of the report in the job log (terminal, json, md or sarif).
+    default: terminal
+  sarif-file:
+    description: Also write a SARIF 2.1.0 report to this path. Defaults to assetlint.sarif when upload-sarif is true.
+    default: ""
+  upload-sarif:
+    description: Upload the SARIF report to GitHub code scanning. The job needs the security-events write permission.
+    default: "false"
+
+outputs:
+  exit-code:
+    description: 0 pass, 1 errors, 2 warnings with strict, 3 usage error.
+    value: ${{ steps.lint.outputs.exit-code }}
+  files:
+    description: Number of assets checked.
+    value: ${{ steps.lint.outputs.files }}
+  errors:
+    description: Number of errors.
+    value: ${{ steps.lint.outputs.errors }}
+  warnings:
+    description: Number of warnings.
+    value: ${{ steps.lint.outputs.warnings }}
+  sarif-file:
+    description: Path of the SARIF report, if one was written.
+    value: ${{ steps.lint.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    # Leave the job's own Node version alone when it is recent enough.
+    - id: node
+      shell: bash
+      run: |
+        if node -e 'process.exit(parseInt(process.versions.node) >= 20 ? 0 : 1)' 2>/dev/null && command -v npm >/dev/null; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - if: ${{ steps.node.outputs.ok != 'true' }}
+      uses: actions/setup-node@v7
+      with:
+        node-version: 22
+
+    # Built from this checkout, so the ref in "uses:" is exactly the code that runs, published or not.
+    - name: Build assetlint
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ ! -f dist/index.js ]; then
+          echo "::group::Build assetlint"
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npm run build
+          echo "::endgroup::"
+        fi
+
+    - id: lint
+      name: Lint assets
+      shell: bash
+      env:
+        ASSETLINT_PATH: ${{ inputs.path }}
+        ASSETLINT_PRESET: ${{ inputs.preset }}
+        ASSETLINT_PACK: ${{ inputs.pack }}
+        ASSETLINT_STRICT: ${{ inputs.strict }}
+        ASSETLINT_FORMAT: ${{ inputs.format }}
+        ASSETLINT_SARIF_FILE: ${{ inputs.sarif-file }}
+        ASSETLINT_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+      run: node "$GITHUB_ACTION_PATH/scripts/action.mjs"
+
+    # Runs after a failed lint too: that is when there is something to upload.
+    - if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.lint.outputs.sarif-file != '' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.lint.outputs.sarif-file }}
+        category: assetlint
