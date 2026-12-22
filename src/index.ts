@@ -17,7 +17,7 @@ export { appendEvents, eventsFor } from "./core/events.js";
 export type { AssetEvent, EventSource } from "./core/events.js";
 export { getPreset, listPresets } from "./presets/index.js";
 export { formatReport } from "./reporters/index.js";
-export type { ReportFormat } from "./reporters/index.js";
+export type { FormatOptions, ReportFormat } from "./reporters/index.js";
 export { builtinRules } from "./rules/index.js";
 export { runMcpServer } from "./mcp/server.js";
 export type { McpServerOptions } from "./mcp/server.js";
