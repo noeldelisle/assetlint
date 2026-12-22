@@ -1,0 +1,64 @@
+{
+  "name": "assetlint",
+  "version": "0.1.0",
+  "description": "Headless, offline-first QA gate for AI-generated and indie game assets across Unity, Unreal Engine, Blender and glTF/WebGL.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "assetlint": "dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CONTRIBUTING.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "fixtures": "tsx scripts/generate-fixtures.ts",
+    "pretest": "npm run typecheck && npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "gltf",
+    "glb",
+    "unity",
+    "unreal",
+    "nanite",
+    "blender",
+    "webgl",
+    "game-assets",
+    "lint",
+    "mcp",
+    "ai-agents"
+  ],
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "commander": "^14.0.3",
+    "image-size": "~2.1.0",
+    "picocolors": "^1.1.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^20.19.43",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

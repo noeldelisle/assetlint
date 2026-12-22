@@ -1,0 +1,18 @@
+{
+  "name": "unreal-mobile",
+  "description": "Unreal Engine 5.5+ mobile renderer: no Nanite, baked lighting, tight budgets.",
+  "engine": "unreal",
+  "nanite": false,
+  "budgets": {
+    "maxTriangles": 30000,
+    "maxFileBytes": 20971520,
+    "maxFolderBytes": 314572800,
+    "maxTextureSize": 2048,
+    "maxTextureVramBytes": 67108864,
+    "maxMaterials": 3,
+    "maxDrawCalls": 8,
+    "maxBones": 75,
+    "minSizeMeters": 0.02,
+    "maxSizeMeters": 50
+  }
+}

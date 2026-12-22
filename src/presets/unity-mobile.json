@@ -1,0 +1,18 @@
+{
+  "name": "unity-mobile",
+  "description": "Unity on iOS/Android: tight triangle, texture and draw-call budgets.",
+  "engine": "unity",
+  "nanite": false,
+  "budgets": {
+    "maxTriangles": 20000,
+    "maxFileBytes": 10485760,
+    "maxFolderBytes": 157286400,
+    "maxTextureSize": 2048,
+    "maxTextureVramBytes": 50331648,
+    "maxMaterials": 2,
+    "maxDrawCalls": 6,
+    "maxBones": 75,
+    "minSizeMeters": 0.02,
+    "maxSizeMeters": 50
+  }
+}
