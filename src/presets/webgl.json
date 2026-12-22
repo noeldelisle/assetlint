@@ -1,0 +1,18 @@
+{
+  "name": "webgl",
+  "description": "glTF for the browser (three.js, Babylon.js, Unity WebGL): small downloads, few draw calls.",
+  "engine": "webgl",
+  "nanite": false,
+  "budgets": {
+    "maxTriangles": 50000,
+    "maxFileBytes": 5242880,
+    "maxFolderBytes": 26214400,
+    "maxTextureSize": 2048,
+    "maxTextureVramBytes": 67108864,
+    "maxMaterials": 4,
+    "maxDrawCalls": 12,
+    "maxBones": 64,
+    "minSizeMeters": 0.02,
+    "maxSizeMeters": 50
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "unity-pc",
+  "description": "Unity on desktop and console.",
+  "engine": "unity",
+  "nanite": false,
+  "budgets": {
+    "maxTriangles": 100000,
+    "maxFileBytes": 104857600,
+    "maxFolderBytes": 2147483648,
+    "maxTextureSize": 4096,
+    "maxTextureVramBytes": 268435456,
+    "maxMaterials": 6,
+    "maxDrawCalls": 24,
+    "maxBones": 256,
+    "minSizeMeters": 0.02,
+    "maxSizeMeters": 50
+  }
+}

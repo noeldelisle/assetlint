@@ -1,0 +1,18 @@
+{
+  "name": "unreal-nanite",
+  "description": "Unreal Engine 5.5+ desktop/console with Nanite: relaxed triangles, strict materials.",
+  "engine": "unreal",
+  "nanite": true,
+  "budgets": {
+    "maxTriangles": 5000000,
+    "maxFileBytes": 524288000,
+    "maxFolderBytes": 10737418240,
+    "maxTextureSize": 8192,
+    "maxTextureVramBytes": 536870912,
+    "maxMaterials": 8,
+    "maxDrawCalls": 64,
+    "maxBones": 256,
+    "minSizeMeters": 0.02,
+    "maxSizeMeters": 50
+  }
+}
