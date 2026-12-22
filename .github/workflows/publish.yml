@@ -1,0 +1,29 @@
+name: Publish
+
+on:
+  push:
+    # Version tags only: moving the major tag that action users pin (v0) must not publish.
+    tags: ["v*", "!v[0-9]+"]
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing and provenance
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - name: Check that the tag matches package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      # prepublishOnly runs the typecheck, build and tests first.
+      # npm tries OIDC, then falls back to NPM_TOKEN. The first release needs the token, because
+      # a trusted publisher can only be configured for a package that already exists.
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
