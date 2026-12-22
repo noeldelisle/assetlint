@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "description": "Headless, offline-first QA gate for AI-generated and indie game assets across Unity, Unreal Engine, Blender and glTF/WebGL.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/noeldelisle/assetlint.git"
+  },
+  "homepage": "https://github.com/noeldelisle/assetlint#readme",
+  "bugs": "https://github.com/noeldelisle/assetlint/issues",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -31,7 +37,8 @@
     "fixtures": "tsx scripts/generate-fixtures.ts",
     "pretest": "npm run typecheck && npm run build",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "gltf",
@@ -44,6 +51,8 @@
     "game-assets",
     "lint",
     "mcp",
+    "sarif",
+    "github-actions",
     "ai-agents"
   ],
   "dependencies": {
@@ -56,6 +65,8 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^20.19.43",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "tsup": "^8.5.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
