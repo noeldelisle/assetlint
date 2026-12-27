@@ -54,13 +54,35 @@ describe("AL002 scale", () => {
   it("asks to reset, not apply, a node scale that is itself the mistake", async () => {
     const findings = of(await sized(1, 100), "AL002");
     expect(findings).toHaveLength(2);
-    for (const { fixHint } of findings) expect(fixHint).toMatch(/reset/i);
+    for (const { fixHint, severity } of findings) {
+      expect(fixHint).toMatch(/reset/i);
+      expect(severity).toBe("error");
+    }
   });
 
-  it("asks to apply a node scale when the final size is right", async () => {
-    const findings = of(await sized(100, 0.01), "AL002");
-    expect(findings).toHaveLength(1);
+  it("only warns, and asks to apply the node scale, when the final size is right", async () => {
+    // Like the Khronos Duck.glb: a 165-unit mesh under a 0.01 node scale renders at 1.65 m.
+    const report = await sized(165, 0.01);
+    expect(report.assets[0]!.stats!.size![0]).toBeCloseTo(1.65);
+    const findings = of(report, "AL002");
+    expect(findings).toMatchObject([{ severity: "warn", expected: "node scale 1, 1, 1" }]);
     expect(findings[0]!.fixHint).toContain("Bake scale");
+    expect(report.status).toBe("warn");
+  });
+
+  it("keeps the node scale an error when the final size is out of bounds for another reason", async () => {
+    // 1200 m: a scale of 2 does not explain it, so the scale is not the culprit but the asset is still broken.
+    const findings = of(await sized(600, 2), "AL002");
+    expect(findings.map(({ severity }) => severity)).toEqual(["error", "error"]);
+    expect(findings[1]!.actual).toContain("unapplied scale 2, 2, 2");
+    expect(findings[1]!.fixHint).toContain("Bake scale");
+  });
+
+  it("judges the final size by the active budgets", async () => {
+    const scaled = (maxSizeMeters: number) =>
+      lintModel((b) => void b.node("SM_Thing", b.mesh("SM_Thing", b.primitive(box(), b.material("M_A"))), { s: [3, 3, 3] }), { budgets: { maxSizeMeters } });
+    expect(of(await scaled(3), "AL002").map(({ severity }) => severity)).toEqual(["warn"]);
+    expect(of(await scaled(2), "AL002").map(({ severity }) => severity)).toEqual(["error", "error"]);
   });
 
   it("finds scale on a parent node", async () => {

@@ -1,6 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { box, type ModelBuilder, png } from "../scripts/fixtures.js";
-import type { LintOptions } from "../src/core/engine.js";
+import { lintPath, type LintOptions } from "../src/core/engine.js";
 import { codes, lint, lintModel, of } from "./helpers.js";
 
 const nanite: LintOptions = { preset: "unreal-nanite", packs: ["unreal"] };
@@ -17,7 +18,7 @@ describe("UE001 Nanite materials", () => {
   const withAlpha = (mode: "OPAQUE" | "MASK" | "BLEND", options: LintOptions) =>
     lintModel((b) => void b.node("SM_Thing", b.mesh("SM_Thing", b.primitive(box(), b.material("M_A", (m) => m.setAlphaMode(mode))))), options);
 
-  it("rejects BLEND, accepts MASK and OPAQUE, and only applies to Nanite presets", async () => {
+  it("rejects BLEND, accepts MASK and OPAQUE and only applies to Nanite presets", async () => {
     expect(of(await withAlpha("BLEND", nanite), "UE001")[0]).toMatchObject({ severity: "error" });
     expect(of(await withAlpha("MASK", nanite), "UE001")).toEqual([]);
     expect(of(await withAlpha("OPAQUE", nanite), "UE001")).toEqual([]);
@@ -173,6 +174,67 @@ describe("UN001 transforms", () => {
     expect(of(await placed({}, 150), "UN001")[0]).toMatchObject({ severity: "error" });
     expect(of(await placed({ t: [0.3, 0, 0] }), "UN001")).toMatchObject([{ severity: "warn" }]);
     expect(of(await placed({}), "UN001")).toEqual([]);
+  });
+});
+
+describe("UN001 and AL002 agree on the fix", () => {
+  it("both reset the node scale of Barrel.glb and never apply or rescale it", async () => {
+    const barrel = fileURLToPath(new URL("../examples/broken-game/props/Barrel.glb", import.meta.url));
+    const report = await lintPath(barrel, { preset: "unity-mobile", packs: ["unity"] });
+    const al002 = of(report, "AL002");
+    const un001 = of(report, "UN001");
+    expect(al002.map(({ severity }) => severity)).toEqual(["error", "error"]);
+    expect(un001.map(({ severity }) => severity)).toEqual(["error", "warn"]);
+    expect(un001[0]!.fixHint).toBe(al002[0]!.fixHint);
+    for (const { fixHint } of [...al002, ...un001]) {
+      expect(fixHint).toMatch(/reset (it|the scale|the node scale) to 1, 1, 1/i);
+      expect(fixHint).toMatch(/instead of applying it|do not apply it/i);
+      // Any of these on top of the reset would shrink the barrel to 0.9 cm.
+      expect(fixHint).not.toMatch(/scale (the mesh )?by|Scale Factor|apply all transforms/i);
+    }
+  });
+
+  it("both rescale when the mesh itself has the wrong units", async () => {
+    const report = await lintModel((b) => void b.node("Crate", b.mesh("Crate", b.primitive(box([150, 150, 150]), b.material("M_A")))), unity);
+    expect(of(report, "AL002")[0]!.fixHint).toContain("scale the mesh by 0.01");
+    expect(of(report, "UN001")[0]!.fixHint).toContain("scale by 0.01");
+  });
+
+  it("neither asks for a reset that would leave the size wrong", async () => {
+    // Both render at 90 m, and still would with every node scale reset to 1.
+    const cancelled = await lintModel((b) => {
+      const child = b.node("Crate", b.mesh("Crate", b.primitive(box([90, 90, 90]), b.material("M_A"))), { s: [100, 100, 100] });
+      b.node("Root", undefined, { s: [0.01, 0.01, 0.01] }).addChild(child);
+    }, unity);
+    const sibling = await lintModel((b) => {
+      b.node("Crate", b.mesh("Crate", b.primitive(box([90, 90, 90]), b.material("M_A"))));
+      b.node("Handle", b.mesh("Handle", b.primitive(box([0.009, 0.009, 0.009]), b.material("M_B"))), { s: [100, 100, 100] });
+    }, unity);
+    for (const report of [cancelled, sibling]) {
+      const findings = [...of(report, "AL002"), ...of(report, "UN001")];
+      expect(findings).toHaveLength(4);
+      for (const { fixHint } of findings) expect(fixHint).not.toMatch(/reset/i);
+      expect(of(report, "AL002")[0]!.fixHint).toContain("scale the mesh by 0.01");
+      expect(of(report, "UN001")[0]!.fixHint).toContain("scale by 0.01");
+    }
+  });
+
+  it("both reset a scale on a rotated parent, and quote the size that results", async () => {
+    const report = await lintModel((b) => {
+      const child = b.node("Crate", b.mesh("Crate", b.primitive(box([0.6, 0.9, 0.6]), b.material("M_A"))), { t: [0.3, 0, 0] });
+      b.node("Root", undefined, { s: [100, 100, 100], r: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }).addChild(child);
+    }, unity);
+    expect(of(report, "AL002")[0]!.fixHint).toContain("reset it to 1, 1, 1 instead of applying it, which brings the longest side to about 0.9 m");
+    expect(of(report, "UN001")[0]!.fixHint).toBe(of(report, "AL002")[0]!.fixHint);
+  });
+
+  it("both apply the scale when the final size is right", async () => {
+    const report = await lintModel(
+      (b) => void b.node("Crate", b.mesh("Crate", b.primitive(box([165, 165, 165]), b.material("M_A"))), { s: [0.01, 0.01, 0.01] }),
+      unity,
+    );
+    expect(of(report, "AL002")).toMatchObject([{ severity: "warn", fixHint: expect.stringContaining("Bake scale") }]);
+    expect(of(report, "UN001")).toMatchObject([{ severity: "warn", fixHint: expect.stringMatching(/^Apply all transforms/) }]);
   });
 });
 

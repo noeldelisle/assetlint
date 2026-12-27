@@ -3,7 +3,7 @@ import { isDefaultName } from "../../core/naming.js";
 import { formatBytes, listNames, quoteName, round } from "../../core/text.js";
 import type { SceneInfo } from "../../core/types.js";
 import { sceneCheck, type Rule, type RuleFinding } from "../../rules/types.js";
-import { formatSize, unitFactor } from "../../rules/universal.js";
+import { formatSize, sizeProblem } from "../../rules/universal.js";
 
 const MB = 1024 ** 2;
 /** Tighter than the `webgl` preset: Unity's own runtime already costs several MB of download. */
@@ -18,17 +18,16 @@ const meterScale: Rule = {
   description: "Asset is not in meters and Y-up, or its root transform is not clean.",
   check: sceneCheck((scene, { budgets }) => {
     const findings: RuleFinding[] = [];
-    const size = scene.stats.size;
-    const longest = size && Math.max(...size);
-    if (size && longest !== undefined && (longest > budgets.maxSizeMeters || longest < budgets.minSizeMeters)) {
-      const factor = unitFactor(longest, budgets.minSizeMeters, budgets.maxSizeMeters);
-      if (factor) {
-        findings.push({
-          actual: `${formatSize(size)} in Unity units`,
-          expected: "1 unit = 1 meter",
-          fixHint: `Re-export in meters (scale by ${factor}). As a stopgap, set the model importer's Scale Factor to ${factor}.`,
-        });
-      }
+    const problem = sizeProblem(scene, budgets);
+    if (problem?.factor) {
+      findings.push({
+        actual: `${formatSize(problem.size)} in Unity units`,
+        expected: "1 unit = 1 meter",
+        // No Scale Factor stopgap next to a reset: doing both would correct the size twice.
+        fixHint:
+          problem.resetHint ??
+          `Re-export in meters (scale by ${problem.factor}). As a stopgap, set the model importer's Scale Factor to ${problem.factor}.`,
+      });
     }
     const dirty: { name: string; problems: string; zUp: boolean }[] = [];
     scene.nodes.forEach((node, index) => {
@@ -45,12 +44,17 @@ const meterScale: Rule = {
       const zUp = dirty.some((root) => root.zUp);
       const others = dirty.length > 1 ? ` (and ${dirty.length - 1} more unclean root${dirty.length > 2 ? "s" : ""})` : "";
       // A unit mistake in the scale has to be corrected first, or applying it makes it permanent.
-      const first = findings.length ? "Correct the size first, then apply" : "Apply";
+      const first = problem?.resetHint
+        ? "Reset the node scale to 1, 1, 1 first (Blender: Alt+S) and do not apply it. Then apply"
+        : problem?.factor
+          ? "Correct the size first, then apply"
+          : "Apply";
+      const which = problem?.resetHint ? "any remaining transforms" : "all transforms";
       findings.push({
         severity: "warn",
         actual: `root ${quoteName(dirty[0]!.name)} has ${dirty[0]!.problems}${others}`,
         expected: "root position 0, rotation 0, scale 1, Y-up",
-        fixHint: `${first} all transforms before export (Blender: Ctrl+A > All Transforms)${zUp ? " and enable +Y Up in the glTF exporter" : ""}, so the prefab root is clean.`,
+        fixHint: `${first} ${which} before export (Blender: Ctrl+A > All Transforms)${zUp ? " and enable +Y Up in the glTF exporter" : ""}, so the prefab root is clean.`,
       });
     }
     return findings;
