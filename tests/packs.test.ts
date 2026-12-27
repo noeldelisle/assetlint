@@ -200,6 +200,34 @@ describe("UN001 and AL002 agree on the fix", () => {
     expect(of(report, "UN001")[0]!.fixHint).toContain("scale by 0.01");
   });
 
+  it("neither asks for a reset that would leave the size wrong", async () => {
+    // Both render at 90 m, and still would with every node scale reset to 1.
+    const cancelled = await lintModel((b) => {
+      const child = b.node("Crate", b.mesh("Crate", b.primitive(box([90, 90, 90]), b.material("M_A"))), { s: [100, 100, 100] });
+      b.node("Root", undefined, { s: [0.01, 0.01, 0.01] }).addChild(child);
+    }, unity);
+    const sibling = await lintModel((b) => {
+      b.node("Crate", b.mesh("Crate", b.primitive(box([90, 90, 90]), b.material("M_A"))));
+      b.node("Handle", b.mesh("Handle", b.primitive(box([0.009, 0.009, 0.009]), b.material("M_B"))), { s: [100, 100, 100] });
+    }, unity);
+    for (const report of [cancelled, sibling]) {
+      const findings = [...of(report, "AL002"), ...of(report, "UN001")];
+      expect(findings).toHaveLength(4);
+      for (const { fixHint } of findings) expect(fixHint).not.toMatch(/reset/i);
+      expect(of(report, "AL002")[0]!.fixHint).toContain("scale the mesh by 0.01");
+      expect(of(report, "UN001")[0]!.fixHint).toContain("scale by 0.01");
+    }
+  });
+
+  it("both reset a scale on a rotated parent, and quote the size that results", async () => {
+    const report = await lintModel((b) => {
+      const child = b.node("Crate", b.mesh("Crate", b.primitive(box([0.6, 0.9, 0.6]), b.material("M_A"))), { t: [0.3, 0, 0] });
+      b.node("Root", undefined, { s: [100, 100, 100], r: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }).addChild(child);
+    }, unity);
+    expect(of(report, "AL002")[0]!.fixHint).toContain("reset it to 1, 1, 1 instead of applying it, which brings the longest side to about 0.9 m");
+    expect(of(report, "UN001")[0]!.fixHint).toBe(of(report, "AL002")[0]!.fixHint);
+  });
+
   it("both apply the scale when the final size is right", async () => {
     const report = await lintModel(
       (b) => void b.node("Crate", b.mesh("Crate", b.primitive(box([165, 165, 165]), b.material("M_A"))), { s: [0.01, 0.01, 0.01] }),

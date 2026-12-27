@@ -15,6 +15,16 @@ export function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
   return out;
 }
 
+/** Column-major translation * rotation * scale. */
+function compose([tx, ty, tz]: Vec3, [x, y, z, w]: NodeInfo["rotation"], [sx, sy, sz]: Vec3): number[] {
+  return [
+    (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+    2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+    2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+    tx, ty, tz, 1,
+  ];
+}
+
 export function unionBounds(a: Bounds | undefined, b: Bounds | undefined): Bounds | undefined {
   if (!a || !b) return a ?? b;
   return {
@@ -131,12 +141,27 @@ export function summarizeScene(scene: Omit<SceneInfo, "bounds" | "stats">): Scen
   return { ...full, stats, ...(bounds && { bounds }) };
 }
 
+/** World size of the scene if the given nodes had scale 1, 1, 1. */
+export function sizeWithScaleReset(scene: SceneInfo, reset: ReadonlySet<NodeInfo>): Vec3 | undefined {
+  const world = (node: NodeInfo): number[] => {
+    const local = compose(node.translation, node.rotation, reset.has(node) ? [1, 1, 1] : node.scale);
+    return node.parent === undefined ? local : multiply(world(scene.nodes[node.parent]!), local);
+  };
+  let bounds: Bounds | undefined;
+  for (const node of renderNodes(scene)) {
+    const local = meshBounds(scene.meshes[node.meshIndex!]!.primitives);
+    // Joints place a skinned mesh, so its own node chain says nothing about its size.
+    if (local) bounds = unionBounds(bounds, transformBounds(local, node.skinIndex === undefined ? world(node) : node.worldMatrix));
+  }
+  return bounds && sizeOf(bounds);
+}
+
 export interface WindingReport {
   /** Triangles with usable area and vertex normals. */
   compared: number;
   /** Of those, how many wind against their own vertex normals. */
   opposed: number;
-  /** The surface is watertight, consistently wound, and encloses negative volume. */
+  /** The surface is watertight, consistently wound and encloses negative volume. */
   insideOut: boolean;
 }
 

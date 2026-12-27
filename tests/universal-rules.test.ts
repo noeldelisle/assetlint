@@ -71,7 +71,7 @@ describe("AL002 scale", () => {
   });
 
   it("keeps the node scale an error when the final size is out of bounds for another reason", async () => {
-    // 1200 m: no unit mix-up explains it, so the scale is not the culprit but the asset is still broken.
+    // 1200 m: a scale of 2 does not explain it, so the scale is not the culprit but the asset is still broken.
     const findings = of(await sized(600, 2), "AL002");
     expect(findings.map(({ severity }) => severity)).toEqual(["error", "error"]);
     expect(findings[1]!.actual).toContain("unapplied scale 2, 2, 2");

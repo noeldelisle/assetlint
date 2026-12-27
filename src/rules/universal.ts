@@ -7,6 +7,7 @@ import {
   renderMeshes,
   renderNodes,
   sizeOf,
+  sizeWithScaleReset,
   visibleVertices,
 } from "../core/geometry.js";
 import { isDefaultName, suggestName } from "../core/naming.js";
@@ -47,13 +48,17 @@ export function sizeProblem(scene: SceneInfo, { minSizeMeters: min, maxSizeMeter
   if (longest <= max && longest >= min) return undefined;
   const factor = unitFactor(longest, min, max);
   if (!factor) return { size, longest };
-  const scaleIsMistake = unappliedScales(scene).some(({ scale }) => scale.every((s) => Math.abs(s * factor - 1) < 0.01));
+  const scaled = unappliedScales(scene);
+  const suspicious = scaled.some(({ scale }) => scale.every((s) => Math.abs(s * factor - 1) < 0.01));
+  // A matching scale can also be innocent, e.g. 100 under a 0.01 parent, so check that a reset really fixes the size.
+  const resetSize = suspicious && sizeWithScaleReset(scene, new Set(scaled));
+  const resetLongest = resetSize ? Math.max(...resetSize) : NaN;
   return {
     size,
     longest,
     factor,
-    ...(scaleIsMistake && {
-      resetHint: `The node scale causes this: reset it to 1, 1, 1 instead of applying it, which brings the longest side to about ${round(longest * factor)} m, then re-export.`,
+    ...(resetLongest >= min && resetLongest <= max && {
+      resetHint: `The node scale causes this: reset it to 1, 1, 1 instead of applying it, which brings the longest side to about ${round(resetLongest)} m, then re-export.`,
     }),
   };
 }
