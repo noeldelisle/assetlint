@@ -1,3 +1,4 @@
+import type { Budgets } from "../core/config.js";
 import {
   analyzeWinding,
   isUnitScale,
@@ -27,6 +28,34 @@ export function unitFactor(longest: number, min: number, max: number): number | 
   const plausible = (v: number) => v >= Math.max(min, 0.1) && v <= Math.min(max, 20);
   const factors = longest > max ? [0.01, 0.001, 0.0254] : [100, 1000];
   return factors.find((factor) => plausible(longest * factor));
+}
+
+export interface SizeProblem {
+  size: readonly number[];
+  longest: number;
+  /** Set when a common unit mix-up explains the size: multiply by this to fix it. */
+  factor?: number;
+  /** Set when an unapplied node scale is itself the unit mistake. Applying it would make the mistake permanent. */
+  resetHint?: string;
+}
+
+/** Why the rendered size is out of range, or undefined when it is in range or unknown. Shared so that packs give the same advice. */
+export function sizeProblem(scene: SceneInfo, { minSizeMeters: min, maxSizeMeters: max }: Budgets): SizeProblem | undefined {
+  const { size } = scene.stats;
+  if (!size) return undefined;
+  const longest = Math.max(...size);
+  if (longest <= max && longest >= min) return undefined;
+  const factor = unitFactor(longest, min, max);
+  if (!factor) return { size, longest };
+  const scaleIsMistake = unappliedScales(scene).some(({ scale }) => scale.every((s) => Math.abs(s * factor - 1) < 0.01));
+  return {
+    size,
+    longest,
+    factor,
+    ...(scaleIsMistake && {
+      resetHint: `The node scale causes this: reset it to 1, 1, 1 instead of applying it, which brings the longest side to about ${round(longest * factor)} m, then re-export.`,
+    }),
+  };
 }
 
 const triangleBudget: Rule = {
@@ -66,25 +95,18 @@ const scaleBounds: Rule = {
   check: sceneCheck((scene, { budgets }) => {
     const findings: RuleFinding[] = [];
     const { minSizeMeters: min, maxSizeMeters: max } = budgets;
-    const scaled = unappliedScales(scene);
-    let resetScale = false;
-    const size = scene.stats.size;
-    if (size) {
-      const longest = Math.max(...size);
-      if (longest > max || longest < min) {
-        const factor = unitFactor(longest, min, max);
-        // When the node scale is itself the unit mistake, applying it would make the mistake permanent.
-        resetScale = !!factor && scaled.some(({ scale }) => scale.every((s) => Math.abs(s * factor - 1) < 0.01));
-        findings.push({
-          actual: `${formatSize(size)} (longest side ${round(longest)} m)`,
-          expected: `longest side between ${min} m and ${max} m`,
-          fixHint: resetScale
-            ? `The node scale causes this: reset it to 1, 1, 1 instead of applying it, which brings the longest side to about ${round(longest * factor!)} m, then re-export.`
-            : factor
-            ? `Looks like a unit mismatch: scale the mesh by ${factor} (to about ${round(longest * factor)} m), apply the transform, and re-export in meters.`
-            : `Resize the mesh to its real-world size in meters, apply the transform, and re-export. If the size is intentional, raise budgets.${longest > max ? "maxSizeMeters" : "minSizeMeters"} in the config.`,
-        });
-      }
+    const problem = sizeProblem(scene, budgets);
+    if (problem) {
+      const { size, longest, factor, resetHint } = problem;
+      findings.push({
+        actual: `${formatSize(size)} (longest side ${round(longest)} m)`,
+        expected: `longest side between ${min} m and ${max} m`,
+        fixHint:
+          resetHint ??
+          (factor
+            ? `Looks like a unit mismatch: scale the mesh by ${factor} (to about ${round(longest * factor)} m), apply the transform and re-export in meters.`
+            : `Resize the mesh to its real-world size in meters, apply the transform and re-export. If the size is intentional, raise budgets.${longest > max ? "maxSizeMeters" : "minSizeMeters"} in the config.`),
+      });
     }
     const broken = renderMeshes(scene).filter((mesh) =>
       mesh.primitives.some((prim) => prim.positions && hasNonFinite(prim.positions)),
@@ -97,11 +119,14 @@ const scaleBounds: Rule = {
       });
     }
 
+    const scaled = unappliedScales(scene);
     if (scaled.length) {
       findings.push({
+        // The asset still renders at the right size, so on its own this is a hygiene issue.
+        severity: problem ? "error" : "warn",
         actual: `unapplied scale ${formatScale(scaled[0]!.scale)} on ${listNames(scaled.map((node) => nodeLabel(scene, node)))}`,
         expected: "node scale 1, 1, 1",
-        fixHint: resetScale
+        fixHint: problem?.resetHint
           ? "Reset the scale to 1, 1, 1 (Blender: Alt+S). Do not apply it: the unscaled mesh already has a plausible size."
           : "Bake scale into the vertices (Blender: select the object, Ctrl+A > Scale) and re-export.",
       });
@@ -207,7 +232,7 @@ const normalsWinding: Rule = {
       findings.push({
         actual: `${plural(invalidCount, "NaN or zero-length normal")} on ${listNames(invalid)}`,
         expected: "a finite, non-zero normal on every vertex",
-        fixHint: "Remove degenerate faces (Blender: Mesh > Clean Up > Degenerate Dissolve), recalculate normals with Shift+N, and re-export.",
+        fixHint: "Remove degenerate faces (Blender: Mesh > Clean Up > Degenerate Dissolve), recalculate normals with Shift+N and re-export.",
       });
     }
     if (hidden.length) {
@@ -222,7 +247,7 @@ const normalsWinding: Rule = {
       findings.push({
         actual: `${Math.round(worst * 100)}% of faces wound inside-out on ${listNames(flipped)}`,
         expected: "counter-clockwise faces pointing outward",
-        fixHint: "Flip the affected faces outward (Blender: Edit Mode, select all, Shift+N for Recalculate Outside), check with the Face Orientation overlay, and re-export.",
+        fixHint: "Flip the affected faces outward (Blender: Edit Mode, select all, Shift+N for Recalculate Outside), check with the Face Orientation overlay and re-export.",
       });
     }
     return findings;
@@ -277,7 +302,7 @@ const missingUvs: Rule = {
       {
         actual: `${listNames(meshes)} has no ${wanted} but uses textured material ${listNames(materials)}`,
         expected: `${wanted} on every mesh with a textured material`,
-        fixHint: "Unwrap the mesh (Blender: Edit Mode, U > Smart UV Project), enable UVs in the export options, and re-bake textures if the layout changed.",
+        fixHint: "Unwrap the mesh (Blender: Edit Mode, U > Smart UV Project), enable UVs in the export options and re-bake textures if the layout changed.",
       },
     ];
   }),
@@ -303,7 +328,7 @@ function resizeTarget(width: number, height: number, maxEdge: number): string {
 const textureBudget: Rule = {
   id: "AL006-texture-budget",
   severity: "error",
-  description: "Textures are missing, unreadable, oversized, non-power-of-two, or use too much VRAM.",
+  description: "Textures are missing, unreadable, oversized, non-power-of-two or use too much VRAM.",
   check(asset, { budgets, linted }) {
     const findings: RuleFinding[] = [];
     const longest = asset.scene?.stats.size && Math.max(...asset.scene.stats.size);
@@ -361,7 +386,7 @@ const textureBudget: Rule = {
       findings.push({
         actual: `~${formatBytes(vram)} of texture VRAM`,
         expected: `<= ${formatBytes(budgets.maxTextureVramBytes)}`,
-        fixHint: "Halve the largest textures (each halving saves 75%), pack occlusion/roughness/metallic into one image, or ship KTX2.",
+        fixHint: "Halve the largest textures (each halving saves 75%), pack occlusion/roughness/metallic into one image or ship KTX2.",
       });
     }
     return findings;
@@ -393,7 +418,7 @@ const fileSizeBudget: Rule = {
       {
         actual: `${formatBytes(bytes)} across ${plural(files, "file")}`,
         expected: `<= ${formatBytes(budgets.maxFolderBytes)} in total`,
-        fixHint: "Remove unused assets, share textures between props, and shrink the largest files first.",
+        fixHint: "Remove unused assets, share textures between props and shrink the largest files first.",
       },
     ];
   },

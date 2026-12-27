@@ -1,5 +1,7 @@
 # assetlint
 
+[![CI](https://github.com/noeldelisle/assetlint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/noeldelisle/assetlint/actions/workflows/ci.yml)
+
 An offline QA gate for game assets. It catches broken AI-generated and hand-made models and textures before Unity, Unreal Engine, Blender, a WebGL build or a coding agent uses them, and tells you how to fix each one.
 
 ```console
@@ -24,7 +26,7 @@ props/Bucket.glb
   error  AL004-normals-winding
          actual    100% of faces wound inside-out on "Bucket"
          expected  counter-clockwise faces pointing outward
-         fix       Flip the affected faces outward (Blender: Edit Mode, select all, Shift+N for Recalculate Outside), check with the Face Orientation overlay, and re-export.
+         fix       Flip the affected faces outward (Blender: Edit Mode, select all, Shift+N for Recalculate Outside), check with the Face Orientation overlay and re-export.
 
 props/Mailbox.gltf
   error  AL006-texture-budget
@@ -36,7 +38,7 @@ props/Signpost.glb
   error  AL005-missing-uvs
          actual    "Signpost" has no TEXCOORD_0 but uses textured material "SignPaint"
          expected  TEXCOORD_0 on every mesh with a textured material
-         fix       Unwrap the mesh (Blender: Edit Mode, U > Smart UV Project), enable UVs in the export options, and re-bake textures if the layout changed.
+         fix       Unwrap the mesh (Blender: Edit Mode, U > Smart UV Project), enable UVs in the export options and re-bake textures if the layout changed.
 
 props/tripo_output (1).glb
   warn   AL008-naming-hygiene
@@ -75,7 +77,7 @@ npm ci && npm run build
 npx assetlint ./examples/broken-game
 ```
 
-To lint your own assets, run `npx assetlint ./assets` in your project. No account, no engine install, and linting never uses the network. Node 20 or later.
+To lint your own assets, run `npx assetlint ./assets` in your project. No account and no engine install. Linting never uses the network. Node 20 or later.
 
 ## GitHub Action
 
@@ -103,7 +105,7 @@ jobs:
 | --- | --- | --- |
 | `path` | `.` | File or folder to lint. Put several on separate lines. |
 | `preset` | `webgl` | Same as `--preset` |
-| `pack` | none | `unity`, `unreal`, or both separated by a comma |
+| `pack` | none | `unity`, `unreal` or both separated by a comma |
 | `strict` | `false` | Fail on warnings too |
 | `format` | `terminal` | Format of the report in the job log |
 | `sarif-file` | none | Also write a SARIF report to this path |
@@ -176,7 +178,7 @@ Other asset formats in a folder (`.fbx`, `.obj`, `.blend`, `.usd`, ...) are list
 | Rule | Severity | Catches |
 | --- | --- | --- |
 | `AL001-triangle-budget` | error | More triangles drawn than the preset allows, instances included |
-| `AL002-scale-bounds` | error | 100x unit mismatches, unapplied node scale, NaN positions |
+| `AL002-scale-bounds` | error / warn | 100x unit mismatches, unapplied node scale, NaN positions. Unapplied scale is a warning while the final size is within bounds. |
 | `AL003-pivot-origin` | warn | Pivot far from both base and center |
 | `AL004-normals-winding` | error / info | Missing, NaN or zero normals; inside-out faces. Zero normals on faces with no area are only noted. |
 | `AL005-missing-uvs` | error | Textured material without the UV set it samples |
@@ -194,7 +196,7 @@ Other asset formats in a folder (`.fbx`, `.obj`, `.blend`, `.usd`, ...) are list
 | --- | --- | --- |
 | `UE001-nanite-material-compat` | error | Translucent materials on Nanite targets (`unreal-nanite` only) |
 | `UE002-material-slot-stability` | error / warn | Unnamed, duplicate or auto-numbered material slots |
-| `UE003-collision-prefixes` | error / warn | `UCX_`/`UBX_`/`USP_`/`UCP_` hulls that match no mesh, are misspelled, or carry materials |
+| `UE003-collision-prefixes` | error / warn | `UCX_`/`UBX_`/`USP_`/`UCP_` hulls that match no mesh, are misspelled or carry materials |
 | `UE004-naming-prefixes` | warn | Missing `SM_`, `SK_`, `T_..._D/_N/_ORM`, `M_`/`MI_`; unsafe folder names |
 | `UE005-normal-green-channel` | warn / info | OpenGL normal maps heading for Unreal's DirectX convention |
 | `UE006-lightmap-uvs` | warn | No second UV set on static meshes (non-Nanite presets) |

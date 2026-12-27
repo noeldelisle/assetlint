@@ -39,15 +39,15 @@ const example: Rule = {
 - If the data a rule needs is undefined, return nothing. Do not guess.
 - `fixHint` is an instruction an artist or agent can follow without reading docs: the action first, exact values where known, the Blender or engine command if there is one. Make sure following it does not trip another rule.
 - Return one finding per problem per file, and list the affected objects with `listNames`.
-- Test a failing case, a passing case, and the nearest thing that must not be flagged.
+- Test a failing case, a passing case and the nearest thing that must not be flagged.
 
-For a new pack, also extend `PackName`, the `packs` enum in `src/core/config.ts` and `src/mcp/server.ts`, and `collectPack` in `src/cli.ts`.
+For a new pack, also extend `PackName`, the `packs` enum (in `src/core/config.ts` and `src/mcp/server.ts`) and `collectPack` in `src/cli.ts`.
 
 ### Tier 3: loaders
 
-Wanted: `.fbx`, `.obj`, `.usd`, `.udatasmith`, audio, and a `.uasset` exporter using Unreal Editor Python.
+Wanted: `.fbx`, `.obj`, `.usd`, `.udatasmith`, audio and a `.uasset` exporter using Unreal Editor Python.
 
-Implement `AssetLoader` from `src/loaders/types.ts`, add it to `builtinLoaders`, and remove the extension from the unsupported list in the same file.
+Implement `AssetLoader` from `src/loaders/types.ts`, add it to `builtinLoaders` and remove the extension from the unsupported list in the same file.
 
 - Fill in nodes, meshes, materials and skins in **meters, Y-up, counter-clockwise winding**, then call `summarizeScene` for bounds and budget numbers.
 - Throw on unreadable files; the engine turns that into `AL000`.
