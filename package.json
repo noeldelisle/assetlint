@@ -1,6 +1,6 @@
 {
   "name": "assetlint",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Headless, offline-first QA gate for AI-generated and indie game assets across Unity, Unreal Engine, Blender and glTF/WebGL.",
   "license": "MIT",
   "repository": {
